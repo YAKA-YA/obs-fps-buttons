@@ -1,4 +1,4 @@
-// FPS Buttons - adds small "30" / "60" buttons to the OBS status bar.
+// FPS Buttons - adds small "30" / "59.94" / "60" buttons to the OBS status bar.
 // No Q_OBJECT / moc needed: everything uses lambdas.
 
 #include <obs-module.h>
@@ -13,19 +13,30 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QPointer>
-#include <cmath>
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_AUTHOR("local")
 
 MODULE_EXPORT const char *obs_module_description(void)
 {
-	return "Status bar buttons to switch between 30 and 60 FPS";
+	return "Status bar buttons to switch between 30, 59.94 and 60 FPS";
 }
 
+// "common" is the string OBS stores in Video/FPSCommon for that rate.
+struct FpsPreset {
+	const char *label;
+	const char *common;
+	uint32_t num, den;
+	QPointer<QPushButton> button;
+};
+
+static FpsPreset g_presets[] = {
+	{"30", "30", 30, 1, nullptr},
+	{"59.94", "59.94", 60000, 1001, nullptr},
+	{"60", "60", 60, 1, nullptr},
+};
+
 static QPointer<QWidget> g_box;
-static QPointer<QPushButton> g_b30;
-static QPointer<QPushButton> g_b60;
 
 // Flat, text-like buttons so they blend with the status bar labels.
 static const char *kStyle =
@@ -34,29 +45,24 @@ static const char *kStyle =
 	"QPushButton:hover { background: rgba(127,127,127,0.25); }"
 	"QPushButton:checked { background: palette(highlight); color: palette(highlighted-text); }";
 
-static double current_fps()
-{
-	obs_video_info ovi = {};
-	if (!obs_get_video_info(&ovi) || ovi.fps_den == 0)
-		return 0.0;
-	return (double)ovi.fps_num / (double)ovi.fps_den;
-}
-
 static void refresh_buttons()
 {
-	if (!g_b30 || !g_b60)
-		return;
-	long fps = lround(current_fps());
-	g_b30->setChecked(fps == 30);
-	g_b60->setChecked(fps == 60);
+	obs_video_info ovi = {};
+	bool have = obs_get_video_info(&ovi) && ovi.fps_den != 0;
 	bool locked = obs_video_active();
 	QString tip = locked ? QString::fromUtf8("หยุด Stream/Record/Replay/Virtual Cam ก่อนถึงจะเปลี่ยน FPS ได้")
 			     : QString::fromUtf8("กดเพื่อเปลี่ยน FPS");
-	g_b30->setToolTip(tip);
-	g_b60->setToolTip(tip);
+	for (auto &p : g_presets) {
+		if (!p.button)
+			continue;
+		// exact rational compare, so 59.94 and 60 are told apart
+		bool match = have && (uint64_t)ovi.fps_num * p.den == (uint64_t)p.num * ovi.fps_den;
+		p.button->setChecked(match);
+		p.button->setToolTip(tip);
+	}
 }
 
-static void set_fps(int fps)
+static void set_fps(const FpsPreset &p)
 {
 	if (obs_video_active()) {
 		blog(LOG_WARNING, "[fps-buttons] cannot change FPS while outputs are active");
@@ -68,15 +74,12 @@ static void set_fps(int fps)
 	if (!cfg)
 		return;
 
-	char buf[8];
-	snprintf(buf, sizeof(buf), "%d", fps);
 	config_set_uint(cfg, "Video", "FPSType", 0); // "Common FPS Values"
-	config_set_string(cfg, "Video", "FPSCommon", buf);
-	config_set_uint(cfg, "Video", "FPSInt", (uint64_t)fps);
+	config_set_string(cfg, "Video", "FPSCommon", p.common);
 	config_save_safe(cfg, "tmp", nullptr);
 
 	obs_frontend_reset_video();
-	blog(LOG_INFO, "[fps-buttons] FPS set to %d (now %.2f)", fps, current_fps());
+	blog(LOG_INFO, "[fps-buttons] FPS set to %s", p.label);
 	refresh_buttons();
 }
 
@@ -102,17 +105,17 @@ static void add_buttons()
 	lay->setContentsMargins(0, 0, 0, 0);
 	lay->setSpacing(4);
 
-	g_b30 = new QPushButton("30");
-	g_b60 = new QPushButton("60");
-	for (QPushButton *b : {g_b30.data(), g_b60.data()}) {
+	for (auto &p : g_presets) {
+		auto *b = new QPushButton(p.label);
 		b->setCheckable(true);
 		b->setFocusPolicy(Qt::NoFocus);
 		b->setCursor(Qt::PointingHandCursor);
 		b->setStyleSheet(kStyle);
 		lay->addWidget(b);
+		FpsPreset *pp = &p;
+		QObject::connect(b, &QPushButton::clicked, [pp] { set_fps(*pp); });
+		p.button = b;
 	}
-	QObject::connect(g_b30, &QPushButton::clicked, [] { set_fps(30); });
-	QObject::connect(g_b60, &QPushButton::clicked, [] { set_fps(60); });
 
 	QFrame *fpsFrame = main->statusBar()->findChild<QFrame *>("fpsFrame");
 	QWidget *statusWidget = fpsFrame ? fpsFrame->parentWidget() : nullptr;

@@ -1,8 +1,8 @@
 # OBS FPS Buttons
 
-ปุ่ม **30 / 60** เล็กๆ บน status bar ของ OBS Studio (ข้างตัวเลข FPS) กดสลับ FPS ได้ทันทีไม่ต้องเข้า Settings
+ปุ่ม **30 / 59.94 / 60** เล็กๆ บน status bar ของ OBS Studio (ข้างตัวเลข FPS) กดสลับ FPS ได้ทันทีไม่ต้องเข้า Settings
 
-Small **30 / 60** buttons in the OBS Studio status bar, right next to the FPS readout, to switch the video frame rate without opening Settings.
+Small **30 / 59.94 / 60** buttons in the OBS Studio status bar, right next to the FPS readout, to switch the video frame rate without opening Settings.
 
 ## Features
 
